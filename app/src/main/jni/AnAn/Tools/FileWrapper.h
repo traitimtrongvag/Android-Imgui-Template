@@ -4,22 +4,49 @@
 
 #ifndef IMGUIANDROID_FILEWRAPPER_H
 #define IMGUIANDROID_FILEWRAPPER_H
+#include "../../Includes/ScopedJniEnv.h"
 class File
 {
 public:
     File(std::string path)
     {
-        auto env = getEnv();
+        ScopedJniEnv jni;
+        auto env = jni.get();
+        if (!env) return;
+
         auto context_class = env->FindClass("android/content/Context");
         auto file_class = env->FindClass("java/io/File");
+        if (!context_class || !file_class || env->ExceptionCheck()) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            return;
+        }
         auto get_files_dir_method = env->GetMethodID(context_class, "getFilesDir", "()Ljava/io/File;");
         auto file_get_path = env->GetMethodID(file_class, "getAbsolutePath", "()Ljava/lang/String;");
-        auto file_object = env->CallObjectMethod(getGlobalContext(env), get_files_dir_method);
-        auto jpath = (jstring) env->CallObjectMethod(file_object, file_get_path);
-        auto base_path = std::string(env->GetStringUTFChars(jpath, 0));
+        if (!get_files_dir_method || !file_get_path || env->ExceptionCheck()) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            return;
+        }
 
-        this->path = base_path + "/" + path;
-        env->ReleaseStringUTFChars(jpath, base_path.c_str());
+        auto context = getGlobalContext(env);
+        if (!context) return;
+        auto file_object = env->CallObjectMethod(context, get_files_dir_method);
+        if (!file_object || env->ExceptionCheck()) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            return;
+        }
+        auto jpath = (jstring) env->CallObjectMethod(file_object, file_get_path);
+        if (!jpath || env->ExceptionCheck()) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            return;
+        }
+        const char* path_chars = env->GetStringUTFChars(jpath, nullptr);
+        if (!path_chars || env->ExceptionCheck()) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            return;
+        }
+
+        this->path = std::string(path_chars) + "/" + path;
+        env->ReleaseStringUTFChars(jpath, path_chars);
     }
     bool file_exists()
     {
