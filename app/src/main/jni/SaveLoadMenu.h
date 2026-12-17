@@ -53,12 +53,17 @@ static bool showDeleteSuccessPopup = false;
 static bool showDeleteConfirmPopup = false;
 
 inline std::string getConfigPath() {
-    JNIEnv* env;
-    jvm->AttachCurrentThread(&env, nullptr);
+    ScopedJniEnv jni;
+    JNIEnv* env = jni.get();
+    if (!env) return "";
+
     jobject context = getApplicationContext();
+    if (!context) return "";
     std::string package = getPackageName(env, context);
+    env->DeleteGlobalRef(context);
+    if (package.empty()) return "";
+
     std::string path = std::string(oxorany("/storage/emulated/0/Android/data/")) + package + oxorany("/user_config");
-    jvm->DetachCurrentThread();
     return path;
 }
 

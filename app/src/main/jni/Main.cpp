@@ -654,13 +654,17 @@ EGLBoolean _eglSwapBuffers(EGLDisplay dpy, EGLSurface surface) {
                         static std::string version  = "";
                         static bool        infoLoaded = false;
                         if (!infoLoaded) {
-                            JNIEnv* env;
-                            jvm->AttachCurrentThread(&env, nullptr);
-                            jobject context = getApplicationContext();
-                            package    = getPackageName(env, context);
-                            version    = getVersion(env, context);
-                            jvm->DetachCurrentThread();
-                            infoLoaded = true;
+                            ScopedJniEnv jni;
+                            JNIEnv* env = jni.get();
+                            if (env) {
+                                jobject context = getApplicationContext();
+                                if (context) {
+                                    package = getPackageName(env, context);
+                                    version = getVersion(env, context);
+                                    env->DeleteGlobalRef(context);
+                                    infoLoaded = true;
+                                }
+                            }
                         }
                         ImGui::Text(OBFUSCATE("Package: %s"),      package.c_str());
                         ImGui::Text(OBFUSCATE("Version: %s"),      version.c_str());
