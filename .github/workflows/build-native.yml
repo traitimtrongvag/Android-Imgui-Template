@@ -1,8 +1,11 @@
-
 name: Build Native
 
 on:
   push:
+    branches:
+      - main
+      - master
+  pull_request:
     branches:
       - main
       - master
@@ -28,8 +31,7 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Install Android NDK
-        run: |
-          sdkmanager "ndk;27.0.12077973"
+        run: sdkmanager "ndk;27.0.12077973"
 
       - name: Build Native Libraries
         run: |
@@ -49,6 +51,7 @@ jobs:
           fi
 
       - name: Commit and Push .so Files
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
