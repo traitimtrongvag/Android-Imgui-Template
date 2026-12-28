@@ -199,26 +199,71 @@ inline TimeRemaining calculateTimeRemaining(const std::string& expireDateStr) {
  * Returns "OK" on success, or an error string that is shown in the UI.
  *  */
 inline std::string Login(const char* user_key) {
+    if (!user_key || user_key[0] == '\0') return "Key cannot be empty";
 
-    /* Attach JNI so we can call Android APIs from this thread */
-    JNIEnv* env;
-    jvm->AttachCurrentThread(&env, nullptr);
+    ScopedJniEnv jni;
+    JNIEnv* env = jni.get();
+    if (!env) return "Unable to access Android context";
 
     /* Some Android HTTP stacks require a Looper on the calling thread */
     auto looperClass   = env->FindClass(oxorany("android/os/Looper"));
-    auto prepareMethod = env->GetStaticMethodID(looperClass, oxorany("prepare"), oxorany("()V"));
-    env->CallStaticVoidMethod(looperClass, prepareMethod);
+    if (!looperClass || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return "Unable to access Android context";
+    }
+    auto myLooperMethod = env->GetStaticMethodID(looperClass, oxorany("myLooper"), oxorany("()Landroid/os/Looper;"));
+    if (!myLooperMethod || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return "Unable to access Android context";
+    }
+    jobject looper = env->CallStaticObjectMethod(looperClass, myLooperMethod);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return "Unable to access Android context";
+    }
+    if (!looper) {
+        auto prepareMethod = env->GetStaticMethodID(looperClass, oxorany("prepare"), oxorany("()V"));
+        if (!prepareMethod || env->ExceptionCheck()) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            return "Unable to access Android context";
+        }
+        env->CallStaticVoidMethod(looperClass, prepareMethod);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            return "Unable to access Android context";
+        }
+    }
 
     /* Retrieve the Application context to read package name / version */
     jclass   activityThreadClass             = env->FindClass(oxorany("android/app/ActivityThread"));
+    if (!activityThreadClass || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return "Unable to access Android context";
+    }
     jfieldID sCurrentActivityThreadField     = env->GetStaticFieldID(activityThreadClass,
         oxorany("sCurrentActivityThread"), oxorany("Landroid/app/ActivityThread;"));
+    if (!sCurrentActivityThreadField || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return "Unable to access Android context";
+    }
     jobject  sCurrentActivityThread          = env->GetStaticObjectField(activityThreadClass,
         sCurrentActivityThreadField);
+    if (!sCurrentActivityThread || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return "Unable to access Android context";
+    }
     jfieldID mInitialApplicationField        = env->GetFieldID(activityThreadClass,
         oxorany("mInitialApplication"), oxorany("Landroid/app/Application;"));
+    if (!mInitialApplicationField || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return "Unable to access Android context";
+    }
     jobject  mInitialApplication             = env->GetObjectField(sCurrentActivityThread,
         mInitialApplicationField);
+    if (!mInitialApplication || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return "Unable to access Android context";
+    }
 
     /* Build the device fingerprint: key + build ID + model + brand, then hex-encoded */
     std::string hwid = std::string(user_key)
@@ -309,7 +354,6 @@ inline std::string Login(const char* user_key) {
     }
 
     free(chunk.memory);
-    jvm->DetachCurrentThread();
 
     return bValid ? oxorany("OK") : errMsg;
 }
@@ -327,13 +371,16 @@ inline std::string Login(const char* user_key) {
 
 /* Returns the full path to the key storage file for the given package */
 inline std::string getKeyFilePath(JNIEnv* env, jobject context) {
+    if (!env || !context) return "";
     std::string package = getPackageName(env, context);
+    if (package.empty()) return "";
     return oxorany("/storage/emulated/0/Android/data/") + package + oxorany("/files/key.txt");
 }
 
 /* Writes the current value of g_s (the key buffer) to disk as JSON */
 inline void saveKey(JNIEnv* env, jobject context) {
     std::string     path = getKeyFilePath(env, context);
+    if (path.empty()) return;
     nlohmann::json  configJson;
     configJson[oxorany("Key")] = g_s;
     std::ofstream file(path);
@@ -345,6 +392,7 @@ inline void saveKey(JNIEnv* env, jobject context) {
 /* Reads the saved key from disk and copies it into g_s */
 inline void loadKey(JNIEnv* env, jobject context) {
     std::string   path = getKeyFilePath(env, context);
+    if (path.empty()) return;
     std::ifstream file(path);
     if (!file.is_open()) return;
     nlohmann::json configJson;
@@ -357,17 +405,21 @@ inline void loadKey(JNIEnv* env, jobject context) {
 
 /* Convenience wrappers - attach JNI context automatically */
 inline void saveKey() {
-    JNIEnv*  env;
-    jvm->AttachCurrentThread(&env, nullptr);
-    jobject  context = getApplicationContext();
+    ScopedJniEnv jni;
+    JNIEnv* env = jni.get();
+    if (!env) return;
+    jobject context = getApplicationContext();
+    if (!context) return;
     saveKey(env, context);
-    jvm->DetachCurrentThread();
+    env->DeleteGlobalRef(context);
 }
 
 inline void loadKey() {
-    JNIEnv*  env;
-    jvm->AttachCurrentThread(&env, nullptr);
-    jobject  context = getApplicationContext();
+    ScopedJniEnv jni;
+    JNIEnv* env = jni.get();
+    if (!env) return;
+    jobject context = getApplicationContext();
+    if (!context) return;
     loadKey(env, context);
-    jvm->DetachCurrentThread();
+    env->DeleteGlobalRef(context);
 }
